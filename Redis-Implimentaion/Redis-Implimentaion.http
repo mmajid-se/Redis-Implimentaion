@@ -1,0 +1,6 @@
+@Redis_Implimentaion_HostAddress = http://localhost:5199
+
+GET {{Redis_Implimentaion_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
