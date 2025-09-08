@@ -7,30 +7,43 @@ namespace Redis_Implimentaion.Redis
     public class RedisCacheService : IRedisCacheService
     {
         private readonly IDatabase _db;
+        private readonly Dictionary<string, int> _expirations;
+        private const string DefaultKey = "Default";
+        private const string CacheExpirations = "CacheExpirations";
 
-        public RedisCacheService(IConnectionMultiplexer connection)
+        public RedisCacheService(IDatabase db, IConfiguration configuration)
         {
-            _db = connection.GetDatabase();
+            _db = db;
+            _expirations = configuration.GetSection(CacheExpirations).Get<Dictionary<string, int>>() ?? new Dictionary<string, int>();
         }
 
-        public async Task SetKeyAsync<T>(string key, IEnumerable<T> entities, TimeSpan? expiration = null) where T : ICachable
+        private TimeSpan GetExpirationFor(string key)
         {
-            
+            if (_expirations.TryGetValue(key, out var minutes))
+                return TimeSpan.FromMinutes(minutes);
+
+            if (_expirations.TryGetValue(DefaultKey, out var defaultMinutes))
+                return TimeSpan.FromMinutes(defaultMinutes);
+
+            return TimeSpan.FromMinutes(5);
+        }
+        public async Task SetKeyAsync<T>(string key, IEnumerable<T> entities) where T : ICachable
+        {
             var entries = entities
              .Select(e => new HashEntry(
                  e.Id.ToString(),
-                 JsonSerializer.Serialize(e, e.GetType())  
+                 JsonSerializer.Serialize(e, e.GetType())
              ))
             .ToArray();
 
             await _db.KeyDeleteAsync(key);
 
-            if (entries.Any()) 
+            if (entries.Any())
             {
                 await _db.HashSetAsync(key, entries);
-                await _db.KeyExpireAsync(key, expiration ?? TimeSpan.FromMinutes(5));
+                await _db.KeyExpireAsync(key, GetExpirationFor(key));
             }
-                
+
         }
 
         public async Task<T?> GetOrLoadAsync<T>(string key, int entityId, Func<Task<T?>> fallback) where T : ICachable
@@ -47,6 +60,9 @@ namespace Redis_Implimentaion.Redis
 
             return entity;
         }
+
+
+
 
         public async Task<IReadOnlyList<T>> GetOrLoadAllAsync<T>(string key, Func<Task<List<T>>> dbFallback) where T : ICachable
         {

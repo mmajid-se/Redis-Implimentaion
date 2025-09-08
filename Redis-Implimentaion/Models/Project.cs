@@ -6,6 +6,6 @@ namespace Redis_Implimentaion.Models
     {
         public int Id { get; set; }           
         public string Title { get; set; } = null!;  
-        public DateTime StartDate { get; set; }     
+        public DateTime StartDate { get; set; }    
     }
 }

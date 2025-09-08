@@ -2,6 +2,7 @@
 using Redis_Implimentaion.Models;
 using Redis_Implimentaion.Redis;
 using StackExchange.Redis;
+using System.Net.Http;
 
 namespace Redis_Implimentaion.Data
 {
@@ -17,6 +18,7 @@ namespace Redis_Implimentaion.Data
     {
         private readonly EmployeeContext _context;
         private readonly IRedisCacheService _redis;
+        private readonly HttpClient _httpClient;
 
         public ProjectRepository(EmployeeContext context, IRedisCacheService redis)
         {
@@ -27,6 +29,12 @@ namespace Redis_Implimentaion.Data
         public async Task<Project?> GetByIdAsync(int id)
         {
             return await _context.Set<Project>().FindAsync(id);
+        }
+
+        public async Task<List<Project>> GetProjectsFromApiAsync()
+        {
+            var response = await _httpClient.GetFromJsonAsync<List<Project>>("https://example.com/api/projects"); // for demo purpose only.
+            return response ?? new List<Project>();
         }
 
         public async Task<IReadOnlyList<Project>> GetAllAsync()

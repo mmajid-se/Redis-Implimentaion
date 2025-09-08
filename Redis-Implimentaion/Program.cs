@@ -21,7 +21,16 @@ builder.Services.AddDbContext<EmployeeContext>((serviceProvider, options) =>
 // Add Redis cache service + interceptor
 builder.Services.AddSingleton<IConnectionMultiplexer>(
     ConnectionMultiplexer.Connect("localhost:6379,password=MyStrongPassword123"));
-builder.Services.AddScoped<IRedisCacheService, RedisCacheService>();
+
+builder.Services.AddScoped<IRedisCacheService>(sp =>
+{
+    var multiplexer = sp.GetRequiredService<IConnectionMultiplexer>();
+    var db = multiplexer.GetDatabase();
+    var config = sp.GetRequiredService<IConfiguration>();
+    return new RedisCacheService(db, config);
+});
+
+
 builder.Services.AddScoped<SaveChangesInterceptor, RedisSyncInterceptor>();
 builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
 

@@ -15,7 +15,6 @@ namespace Redis_Implimentaion.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
-            
         }
     }
 }
