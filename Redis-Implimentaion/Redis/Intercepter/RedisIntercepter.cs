@@ -1,6 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Redis_Implimentaion.Models;
+using System.Collections.Concurrent;
+using System.Linq.Expressions;
 
 namespace Redis_Implimentaion.Redis.Intercepter
 {
@@ -8,13 +11,31 @@ namespace Redis_Implimentaion.Redis.Intercepter
     {
         private readonly IRedisCacheService _redis;
         private readonly ILogger<RedisSyncInterceptor> _logger;
+        private readonly IServiceProvider _serviceProvider;
 
         private List<Type>? _changedEntityTypes;
 
-        public RedisSyncInterceptor(IRedisCacheService redis, ILogger<RedisSyncInterceptor> logger)
+        private static readonly ConcurrentDictionary<Type, Func<DbContext, IQueryable<ICachable>>> _dbSetCache = new();
+
+        private static Func<DbContext, IQueryable<ICachable>> GetDbSetAccessor(Type entityType)
+        {
+            return _dbSetCache.GetOrAdd(entityType, type =>
+            {
+                var method = typeof(DbContext).GetMethod(nameof(DbContext.Set), Type.EmptyTypes)!.MakeGenericMethod(type);
+                var ctxParam = Expression.Parameter(typeof(DbContext), "ctx");
+                var call = Expression.Call(ctxParam, method);
+                var cast = Expression.Call(typeof(Queryable), nameof(Queryable.Cast), new[] { typeof(ICachable) }, call);
+                return Expression.Lambda<Func<DbContext, IQueryable<ICachable>>>(cast, ctxParam).Compile();
+            });
+        }
+
+
+
+        public RedisSyncInterceptor(IRedisCacheService redis, ILogger<RedisSyncInterceptor> logger, IServiceProvider serviceProvider)
         {
             _redis = redis;
             _logger = logger;
+            _serviceProvider = serviceProvider;
         }
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -46,29 +67,24 @@ namespace Redis_Implimentaion.Redis.Intercepter
             if (context == null || _changedEntityTypes == null || !_changedEntityTypes.Any())
                 return result;
 
-            // Cache to avoid repeated reflection
-            var dbSetCache = new Dictionary<Type, Func<DbContext, IQueryable<ICachable>>>();
+            var _providers = _serviceProvider.GetServices<ICachableProvider>();
+
+            var providerMap = _providers.ToDictionary(p => p.EntityType, p => p);
+
 
             foreach (var entityType in _changedEntityTypes)
             {
-                var key = entityType.Name;
 
-                var dbSet = context.GetType()
-                                .GetMethod("Set", Type.EmptyTypes)?
-                                .MakeGenericMethod(entityType)
-                                .Invoke(context, null);
+                if (!providerMap.TryGetValue(entityType, out var cachableProvider))
+                {
+                    
+                    var defaultProviderType = typeof(DefaultCacheProvider<,>).MakeGenericType(entityType, entityType);
+                    cachableProvider = (ICachableProvider)Activator.CreateInstance(defaultProviderType)!;
+                }
 
-                // Convert to IQueryable<ICachable>
-                var queryable = ((IQueryable)dbSet).Cast<ICachable>();
-
-                var allEntities = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
-
-                await _redis.SetKeyAsync(key, allEntities).ConfigureAwait(false);
+                var data = await cachableProvider.GetCacheAsync(context, cancellationToken);
+                await _redis.SetKeyAsync(entityType.Name, data).ConfigureAwait(false);
             }
-
-
-
-            // Clear for next SaveChanges
             _changedEntityTypes = null;
 
             return result;

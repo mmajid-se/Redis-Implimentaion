@@ -5,6 +5,8 @@ using Redis_Implimentaion.Redis;
 using StackExchange.Redis;
 using System;
 using Redis_Implimentaion.Data;
+using Redis_Implimentaion.Models;
+using static Redis_Implimentaion.Models.ProjectCacheProvider;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,6 +23,11 @@ builder.Services.AddDbContext<EmployeeContext>((serviceProvider, options) =>
 // Add Redis cache service + interceptor
 builder.Services.AddSingleton<IConnectionMultiplexer>(
     ConnectionMultiplexer.Connect("localhost:6379,password=MyStrongPassword123"));
+
+
+builder.Services.AddSingleton<ICachableProvider, ProjectCacheProvider>();
+builder.Services.AddSingleton<ICachableProvider, StudentCacheProvider>();
+
 
 builder.Services.AddScoped<IRedisCacheService>(sp =>
 {
